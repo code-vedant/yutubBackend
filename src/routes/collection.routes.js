@@ -1,34 +1,19 @@
-import { Router } from 'express';
+import { Router } from "express";
 import {
-  createCollection,
-  getUserCollections,
-  getCollectionById,
-  addPhotoToCollection,
-  removePhotoFromCollection,
-  deleteCollection,
-  updateCollection,
-} from "../controllers/collection.controller.js"
-import {verifyJWT} from "../middlewares/auth.middleware.js"
+  createCollection, getUserCollections, getCollectionById,
+  addPhotoToCollection, removePhotoFromCollection, deleteCollection, updateCollection,
+} from "../controllers/collection.controller.js";
+import { verifyJWT } from "../middlewares/auth.middleware.js";
 
 const router = Router();
 
-router
-    .route("/:collectionId")
-    .get(getCollectionById)
-    
-router.route("/user/:userId").get(getUserCollections);
+router.get("/user/:userId", getUserCollections);
+router.get("/:collectionId", getCollectionById);
+router.use(verifyJWT);
+router.post("/", createCollection);
+router.patch("/add/:photoId/:collectionId", addPhotoToCollection);
+router.patch("/remove/:photoId/:collectionId", removePhotoFromCollection);
+router.patch("/:collectionId", updateCollection);
+router.delete("/:collectionId", deleteCollection);
 
-router.use(verifyJWT); 
-
-router.route("/").post(createCollection)
-
-router
-    .route("/:collectionId")
-    .patch(updateCollection)
-    .delete(deleteCollection);
-
-router.route("/add/:photoId/:collectionId").patch(addPhotoToCollection);
-router.route("/remove/:photoId/:collectionId").patch(removePhotoFromCollection);
-
-
-export default router
+export default router;

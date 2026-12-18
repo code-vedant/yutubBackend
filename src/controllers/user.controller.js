@@ -86,11 +86,12 @@ const registerUser = asyncHandler(async (req, res) => {
 const loginUser = asyncHandler(async (req, res) => {
   const { email, username, password } = req.body;
 
-  if (!email && !username) {
-    return res.status(400).json({ success: false, message: "Email or username is required" });
+  if ((!email && !username) || !password || typeof password !== "string") {
+    return res.status(400).json({ success: false, message: "Email/username and password are required" });
   }
 
-  const user = await User.findOne({ $or: [{ username }, { email }] });
+  const identifier = String(email || username).trim().toLowerCase();
+  const user = await User.findOne({ $or: [{ username: identifier }, { email: identifier }] });
 
   if (!user) {
     return res.status(404).json({ success: false, message: "Invalid Credentials" });
@@ -112,13 +113,16 @@ const loginUser = asyncHandler(async (req, res) => {
 const logoutUser = asyncHandler(async (req, res) => {
   await User.findByIdAndUpdate(req.user._id, { $set: { accessToken: undefined } });
 
-  const options = { httpOnly: true, secure: true };
+  const options = { httpOnly: true, secure: process.env.NODE_ENV !== "development", sameSite: "strict" };
 
   return res.status(200).clearCookie("accessToken", options).json(new apiResponse(200, {}, "User logged out successfully"));
 });
 
 const changeCurrentPassword = asyncHandler(async (req, res) => {
   const { oldPassword, newPassword } = req.body;
+  if (!oldPassword || typeof newPassword !== "string" || newPassword.length < 8) {
+    return res.status(400).json({ success: false, message: "Current password and a new password of at least 8 characters are required" });
+  }
   const user = await User.findById(req.user._id);
   const isPasswordCorrect = await user.isPasswordCorrect(oldPassword);
 
@@ -191,7 +195,7 @@ const getUserchannelProfile = asyncHandler(async (req, res) => {
     { $match: { username: username.toLowerCase() } },
     {
       $lookup: {
-        from: "Subscription",
+        from: "subscriptions",
         localField: "_id",
         foreignField: "channel",
         as: "subscribers",
@@ -199,7 +203,7 @@ const getUserchannelProfile = asyncHandler(async (req, res) => {
     },
     {
       $lookup: {
-        from: "Subscription",
+        from: "subscriptions",
         localField: "_id",
         foreignField: "subscriber",
         as: "subscribedTo",

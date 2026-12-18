@@ -26,4 +26,12 @@ const commentSchema = new Schema({
 
 commentSchema.plugin(mongooseAggregatePaginate)
 
+commentSchema.index({ video: 1, createdAt: -1 });
+commentSchema.index({ video: 1, createdAt: -1, _id: -1 });
+commentSchema.index({ tweet: 1, createdAt: -1, _id: -1 });
+commentSchema.index({ photo: 1, createdAt: -1, _id: -1 });
+commentSchema.index({ tweet: 1, createdAt: -1 });
+commentSchema.index({ photo: 1, createdAt: -1 });
+commentSchema.index({ owner: 1, createdAt: -1 });
+
 export const Comment = mongoose.model("Comment", commentSchema);

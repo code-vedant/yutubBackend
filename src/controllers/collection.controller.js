@@ -18,7 +18,7 @@ const createCollection = asyncHandler(async (req, res) => {
     owner: req.user._id,
   });
 
-  if (!Collection) {
+  if (!collection) {
     return res
       .status(500)
       .json(new apiResponse(500, null, "Collection creation failed"));
@@ -44,7 +44,7 @@ const getUserCollections = asyncHandler(async (req, res) => {
     },
     {
       $lookup: {
-        from: "Photo",
+        from: "photos",
         localField: "photos",
         foreignField: "_id",
         as: "photos",
@@ -93,9 +93,9 @@ const addPhotoToCollection = asyncHandler(async (req, res) => {
       .json(new apiResponse(400, null, "Invalid Collection or photo id"));
   }
 
-  const collection = await Collection.findByIdAndUpdate(
-    collectionId,
-    { $push: { photos: new mongoose.Types.ObjectId(photoId) } },
+  const collection = await Collection.findOneAndUpdate(
+    { _id: collectionId, owner: req.user._id },
+    { $addToSet: { photos: new mongoose.Types.ObjectId(photoId) } },
     { new: true }
   );
 
@@ -121,8 +121,8 @@ const removePhotoFromCollection = asyncHandler(async (req, res) => {
       .json(new apiResponse(400, null, "Invalid Collection or collection id"));
   }
 
-  const collection = await Collection.findByIdAndUpdate(
-    collectionId,
+  const collection = await Collection.findOneAndUpdate(
+    { _id: collectionId, owner: req.user._id },
     { $pull: { photos: photoId } },
     { new: true }
   );
@@ -153,7 +153,7 @@ const deleteCollection = asyncHandler(async (req, res) => {
       .json(new apiResponse(400, null, "Invalid Collection id"));
   }
 
-  const collection = await Collection.findByIdAndDelete(collectionId);
+  const collection = await Collection.findOneAndDelete({ _id: collectionId, owner: req.user._id });
 
   if (!collection) {
     return res
@@ -187,10 +187,10 @@ const updateCollection = asyncHandler(async (req, res) => {
       .json(new apiResponse(400, null, "Name and description are required"));
   }
 
-  const collection = await Collection.findByIdAndUpdate(
-    collectionId,
-    { name, description },
-    { new: true }
+  const collection = await Collection.findOneAndUpdate(
+    { _id: collectionId, owner: req.user._id },
+    { name: name.trim(), description: description.trim() },
+    { new: true, runValidators: true }
   );
 
   if (!collection) {

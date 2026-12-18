@@ -45,8 +45,13 @@ const uploadPhoto = asyncHandler(async (req, res) => {
 // Get a paginated list of published photos
 const getPublishedPhotos = asyncHandler(async (req, res) => {
   const { page = 1, limit = 10, search = "", sortBy, sortType } = req.query;
+  const safePage = Math.max(1, Number.parseInt(page, 10) || 1);
+  const safeLimit = Math.min(50, Math.max(1, Number.parseInt(limit, 10) || 10));
+  const allowedSortFields = new Set(["createdAt", "title", "likes"]);
+  const safeSortField = allowedSortFields.has(sortBy) ? sortBy : "createdAt";
 
-  const cleanedSearch = search.replace(/-/g, " ").trim();
+  const cleanedSearch = String(search).slice(0, 100).replace(/-/g, " ").trim();
+  const escapedSearch = cleanedSearch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
   const pipeline = [];
 
@@ -56,8 +61,8 @@ const getPublishedPhotos = asyncHandler(async (req, res) => {
       $match: {
         isPublished: true,
         $or: [
-          { title: { $regex: cleanedSearch, $options: "i" } },
-          { description: { $regex: cleanedSearch, $options: "i" } },
+          { title: { $regex: escapedSearch, $options: "i" } },
+          { description: { $regex: escapedSearch, $options: "i" } },
         ],
       },
     });
@@ -87,16 +92,16 @@ const getPublishedPhotos = asyncHandler(async (req, res) => {
     { $unwind: "$owner" }
   );
 
-  const sortField = sortBy || "createdAt";
-  const sortOrder = sortType === "desc" ? -1 : 1;
+  const sortField = safeSortField;
+  const sortOrder = sortType === "asc" ? 1 : -1;
 
   pipeline.push({
     $sort: { [sortField]: sortOrder },
   });
 
   const options = {
-    page: parseInt(page),
-    limit: parseInt(limit),
+    page: safePage,
+    limit: safeLimit,
   };
 
   const aggregateQuery = Photo.aggregate(pipeline);
@@ -148,8 +153,9 @@ const updatePhoto = asyncHandler(async (req, res) => {
   if (isPublished !== undefined) updateFields.isPublished = isPublished;
 
   if (req.file) {
-    const photo = req.file
-    updateFields.photoFile = uploadBufferToCloudinary(photo.buffer, "photos"); 
+    const photo = req.file;
+    const uploadedPhoto = await uploadBufferToCloudinary(photo.buffer, "photos");
+    updateFields.photoFile = uploadedPhoto.secure_url;
   }
 
   const photo = await Photo.findOneAndUpdate(

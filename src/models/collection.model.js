@@ -20,4 +20,7 @@ const collectionSchema = new Schema({
     }
 },{timestamps:true})
 
+
+collectionSchema.index({ owner: 1, updatedAt: -1 });
+
 export const Collection = mongoose.model("Collection", collectionSchema);

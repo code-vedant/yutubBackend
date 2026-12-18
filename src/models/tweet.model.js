@@ -18,4 +18,8 @@ const tweetSchema = new Schema({
 
 tweetSchema.plugin(mongooseAggregatePaginate)
 
+tweetSchema.index({ createdAt: -1 });
+tweetSchema.index({ createdAt: -1, _id: -1 });
+tweetSchema.index({ owner: 1, createdAt: -1 });
+
 export const Tweet = mongoose.model("Tweet", tweetSchema);

@@ -5,73 +5,37 @@ import { apiResponse } from "../utils/apiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
 const getAllTweets = asyncHandler(async (req, res) => {
-  const { page = 1, limit = 10, search = "", sortBy, sortType } = req.query;
-
-  const cleanedSearch = search.replace(/-/g, " ").trim();
+  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 10));
+  const search = String(req.query.search || "").slice(0, 100).replace(/-/g, " ").trim();
+  const sortField = ["createdAt"].includes(req.query.sortBy) ? req.query.sortBy : "createdAt";
+  const sortOrder = req.query.sortType === "asc" ? 1 : -1;
 
   const pipeline = [];
-
-  if (cleanedSearch) {
-    pipeline.push({
-      $match: {
-        content: { $regex: cleanedSearch, $options: "i" },
-      },
-    });
+  if (search) {
+    const escaped = search.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");
+    pipeline.push({ $match: { content: { $regex: escaped, $options: "i" } } });
   }
-
-  const sortField = sortBy || "createdAt";
-  const sortOrder = sortType === "desc" ? -1 : 1;
-
   pipeline.push(
+    { $sort: { [sortField]: sortOrder, _id: -1 } },
     {
       $lookup: {
-        from: "users",
-        localField: "owner",
-        foreignField: "_id",
-        as: "ownerDetails",
+        from: "users", localField: "owner", foreignField: "_id", as: "ownerDetails",
+        pipeline: [{ $project: { fullName: 1, username: 1, avatar: 1 } }],
       },
     },
+    { $unwind: "$ownerDetails" },
     {
-      $unwind: "$ownerDetails",
-    },
-    {
-      $sort: { [sortField]: sortOrder }, 
-    },
-    {
-      $skip: (page - 1) * limit,
-    },
-    {
-      $limit: parseInt(limit),
+      $project: {
+        content: 1, images: 1, createdAt: 1, owner: 1,
+        "ownerDetails._id": 1, "ownerDetails.fullName": 1,
+        "ownerDetails.username": 1, "ownerDetails.avatar": 1,
+      },
     }
   );
-
-  pipeline.push({
-    $project: {
-      content: 1,
-      createdAt: 1,
-      owner: 1,
-      "ownerDetails._id": 1,
-      "ownerDetails.fullName": 1,
-      "ownerDetails.username": 1,
-      "ownerDetails.avatar": 1,
-    },
-  })
-
-  const options = {
-    page: parseInt(page, 10),
-    limit: parseInt(limit, 10),
-  };
-
-  const tweets = await Tweet.aggregatePaginate(Tweet.aggregate(pipeline),options);
-
-  if (!tweets) {
-    return res.status(500).json(new apiResponse(500, null, "Error while fetching tweets"));
-  }
-
-  return res
-    .status(200)
-    .json(new apiResponse(200, tweets, "All tweets fetched successfully"));
-})
+  const result = await Tweet.aggregatePaginate(Tweet.aggregate(pipeline), { page, limit });
+  return res.status(200).json(new apiResponse(200, result, "Tweets fetched successfully"));
+});
 
 const getTweetById = asyncHandler(async (req, res) => {
   const { tweetId } = req.params;
@@ -129,31 +93,26 @@ const createTweet = asyncHandler(async (req, res) => {
 
 const getUserTweets = asyncHandler(async (req, res) => {
   const { userId } = req.params;
-
   if (!isValidObjectId(userId)) {
     return res.status(400).json(new apiResponse(400, null, "Invalid user ID"));
   }
-
-  const user = await User.findById(userId);
-  if (!user) {
-    return res.status(404).json(new apiResponse(404, null, "User not found"));
-  }
-
-  const tweets = await Tweet.aggregate([
-    {
-      $match: {
-        owner: new mongoose.Types.ObjectId(userId),
+  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 12));
+  const result = await Tweet.aggregatePaginate(
+    Tweet.aggregate([
+      { $match: { owner: new mongoose.Types.ObjectId(userId) } },
+      { $sort: { createdAt: -1, _id: -1 } },
+      {
+        $lookup: {
+          from: "users", localField: "owner", foreignField: "_id", as: "ownerDetails",
+          pipeline: [{ $project: { fullName: 1, username: 1, avatar: 1 } }],
+        },
       },
-    },
-  ]);
-
-  if (!tweets) {
-    return res.status(500).json(new apiResponse(500, null, "Error while fetching tweets"));
-  }
-
-  return res
-    .status(200)
-    .json(new apiResponse(200, tweets, "All tweets fetched successfully"));
+      { $unwind: "$ownerDetails" },
+    ]),
+    { page, limit }
+  );
+  return res.status(200).json(new apiResponse(200, result, "User tweets fetched successfully"));
 });
 
 const updateTweet = asyncHandler(async (req, res) => {

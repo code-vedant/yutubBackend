@@ -17,6 +17,8 @@ const getVideoComments = asyncHandler(async (req, res) => {
         video: new mongoose.Types.ObjectId(videoId),
       },
     },
+    { $sort: { createdAt: -1, _id: -1 } },
+    { $limit: 100 },
     {
       $lookup: {
         from: "users",
@@ -56,6 +58,8 @@ const getTweetComments = asyncHandler(async (req, res) => {
         tweet: new mongoose.Types.ObjectId(tweetId),
       },
     },
+    { $sort: { createdAt: -1, _id: -1 } },
+    { $limit: 100 },
     {
       $lookup: {
         from: "users",
@@ -94,6 +98,8 @@ const getPhotoComments = asyncHandler(async (req, res) => {
         photo: new mongoose.Types.ObjectId(photoId),
       },
     },
+    { $sort: { createdAt: -1, _id: -1 } },
+    { $limit: 100 },
     {
       $lookup: {
         from: "users",
@@ -134,7 +140,7 @@ const addVideoComment = asyncHandler(async (req, res) => {
   }
 
   const videoComment = await Comment.create({
-    content,
+    content: content.trim(),
     video: videoId,
     owner: req.user._id,
   });
@@ -161,7 +167,7 @@ const addTweetComment = asyncHandler(async (req, res) => {
   }
 
   const tweetComment = await Comment.create({
-    content,
+    content: content.trim(),
     tweet: tweetId,
     owner: req.user._id,
   });
@@ -190,7 +196,7 @@ const addPhotoComment = asyncHandler(async (req, res) => {
   }
 
   const photoComment = await Comment.create({
-    content,
+    content: content.trim(),
     photo: photoId,
     owner: req.user._id,
   });
@@ -216,10 +222,10 @@ const updateComment = asyncHandler(async (req, res) => {
     throw new apiError(400, "Invalid comment id");
   }
 
-  const updatedComment = await Comment.findByIdAndUpdate(
-    commentId,
-    { content },
-    { new: true }
+  const updatedComment = await Comment.findOneAndUpdate(
+    { _id: commentId, owner: req.user._id },
+    { content: content.trim() },
+    { new: true, runValidators: true }
   );
 
   if (!updatedComment) {
@@ -238,7 +244,7 @@ const deleteComment = asyncHandler(async (req, res) => {
     throw new apiError(400, "Invalid comment id");
   }
 
-  const deletedComment = await Comment.findByIdAndDelete(commentId);
+  const deletedComment = await Comment.findOneAndDelete({ _id: commentId, owner: req.user._id });
 
   if (!deletedComment) {
     throw new apiError(404, "Error while deleting comment");

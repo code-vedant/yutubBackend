@@ -19,6 +19,7 @@ router
   .route("/")
   .get(getAllVideos)
   .post(
+    verifyJWT,
     upload.fields([
       {
         name: "videoFile",
@@ -28,7 +29,7 @@ router
         name: "thumbnail",
         maxCount: 1,
       },
-    ]),verifyJWT,
+    ]),
     publishAVideo
   );
 
@@ -38,7 +39,7 @@ router
   .route("/:videoId")
   .get(getVideoById)
   .delete(verifyJWT,deleteVideo)
-  .patch(upload.single("thumbnail"),verifyJWT, updateVideo);
+  .patch(verifyJWT, upload.single("thumbnail"), updateVideo);
 
 router.route("/watchhistory/:videoId").post(verifyJWT, addVideoToWatchHistory);
 router.route("/watchhistory/:videoId").delete(verifyJWT, removeVideoFromWatchHistory);

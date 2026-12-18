@@ -1,43 +1,24 @@
 import { Router } from "express";
 import {
-  changeCurrentPassword,
-  getCurrentUser,
-  getUserById,
-  getUserchannelProfile,
-  getWatchHistory,
-  loginUser,
-  logoutUser,
-  registerUser,
-  updateAccountsDetails,
-  updateUserAvatar,
-  updateUserCoverImage,
+  changeCurrentPassword, getCurrentUser, getUserById, getUserchannelProfile,
+  getWatchHistory, loginUser, logoutUser, registerUser, updateAccountsDetails,
+  updateUserAvatar, updateUserCoverImage,
 } from "../controllers/user.controller.js";
 import { upload } from "../middlewares/multer.middlerware.js";
 import { verifyJWT } from "../middlewares/auth.middleware.js";
 
 const router = Router();
 
-router.route("/register").post(
-  upload.single("avatar"),
-  registerUser
-);
-
-router.route("/login").post(loginUser);
-
-// secured Routes
-
-router.route("/logout").post(verifyJWT, logoutUser);
-router.route("/change-password").post(verifyJWT, changeCurrentPassword);
-router.route("/current-user").get(verifyJWT, getCurrentUser);
-router.route("/update-account").patch(verifyJWT, updateAccountsDetails);
-router
-  .route("/avatar")
-  .patch(verifyJWT, upload.single("avatar"), updateUserAvatar);
-router
-  .route("/cover-image")
-  .patch(verifyJWT, upload.single("coverImage"), updateUserCoverImage);
-router.route("/c/:username").get(verifyJWT, getUserchannelProfile);
-router.route("/:id").get(getUserById);
-router.route("/history").get(verifyJWT, getWatchHistory);
+router.post("/register", upload.single("avatar"), registerUser);
+router.post("/login", loginUser);
+router.post("/logout", verifyJWT, logoutUser);
+router.post("/change-password", verifyJWT, changeCurrentPassword);
+router.get("/current-user", verifyJWT, getCurrentUser);
+router.patch("/update-account", verifyJWT, updateAccountsDetails);
+router.patch("/avatar", verifyJWT, upload.single("avatar"), updateUserAvatar);
+router.patch("/cover-image", verifyJWT, upload.single("coverImage"), updateUserCoverImage);
+router.get("/history", verifyJWT, getWatchHistory);
+router.get("/c/:username", verifyJWT, getUserchannelProfile);
+router.get("/:id", getUserById);
 
 export default router;

@@ -1,131 +1,86 @@
-import mongoose from "mongoose";
+import mongoose, { isValidObjectId } from "mongoose";
 import { Video } from "../models/video.model.js";
+import { User } from "../models/user.model.js";
 import { apiResponse } from "../utils/apiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { cloudinary, uploadBufferToCloudinary } from "../utils/cloudinary.js";
 
 const getAllVideos = asyncHandler(async (req, res) => {
-  const { page = 1, limit = 10, query, sortBy, sortType } = req.query;
+  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 10));
+  const query = String(req.query.query || "").slice(0, 100).replace(/-/g, " ").trim();
+  const allowedSortFields = new Set(["createdAt", "views", "title"]);
+  const sortField = allowedSortFields.has(req.query.sortBy) ? req.query.sortBy : "createdAt";
+  const sortOrder = req.query.sortType === "asc" ? 1 : -1;
 
-  const pipeline = [];
+  const pipeline = [{ $match: { isPublished: true } }];
 
-  
   if (query) {
-    const cleanQuery = query.split("-").join(" ")
+    // Escape user input so arbitrary regex operators cannot trigger expensive patterns.
+    const escaped = query.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");
     pipeline.push({
       $match: {
         $or: [
-          { title: { $regex: cleanQuery, $options: "i" } },
-          { description: { $regex: cleanQuery, $options: "i" } }
-        ]
+          { title: { $regex: escaped, $options: "i" } },
+          { description: { $regex: escaped, $options: "i" } },
+        ],
       },
     });
   }
-  
-  const sortField = sortBy || "createdAt";
-  const sortOrder = sortType === "desc" ? -1 : 1;
-  
-  pipeline.push({
-    $sort: { [sortField]: sortOrder },
-  });
-  pipeline.push({
-    $lookup: {
-      from: "users",
-      localField: "owner",
-      foreignField: "_id",
-      as: "ownerData"
-    }
-  })
 
-  pipeline.push({ $unwind: { path: "$ownerData", preserveNullAndEmptyArrays: true } });
-
-  pipeline.push({
-    $project: {
-      title: 1,
-      description: 1,
-      createdAt: 1,
-      duration: 1,
-      thumbnail: 1,
-      videoFile: 1,
-      views: 1,
-      isPublished: 1,
-      owner: 1,
-      "ownerData.fullName": 1,
-      "ownerData.avatar": 1
-    }
-  });
-  
-  const options = {
-    page: parseInt(page, 10),
-    limit: parseInt(limit, 10),
-  };
-
-  const video = await Video.aggregatePaginate(Video.aggregate(pipeline), options);
-
-  if (!video) {
-    return res.status(404).json(new apiResponse(404, null, "Video not found"));
-  }
-
-  return res
-    .status(200)
-    .json(new apiResponse(200, video, "All video based on query"));
-});
-
-const getUserVideos = asyncHandler(async (req, res) => {
-  const { userId } = req.params;
-
-  if (!userId) {
-    return res.status(400).json(new apiResponse(400, null, "Invalid User ID"));
-  }
-
-  let userObjectId;
-  try {
-    userObjectId = new mongoose.Types.ObjectId(userId);
-  } catch {
-    return res
-      .status(400)
-      .json(new apiResponse(400, null, "Invalid User ID format"));
-  }
-
-  const videos = await Video.aggregate([
-    { $match: { owner: userObjectId } },
+  pipeline.push(
+    { $sort: { [sortField]: sortOrder, _id: -1 } },
     {
       $lookup: {
         from: "users",
         localField: "owner",
         foreignField: "_id",
         as: "ownerData",
+        pipeline: [{ $project: { fullName: 1, avatar: 1, username: 1 } }],
       },
     },
     { $unwind: { path: "$ownerData", preserveNullAndEmptyArrays: true } },
     {
       $project: {
-        _id: 1,
-        title: 1,
-        description: 1,
-        thumbnail: 1,
-        videoFile: 1,
-        duration: 1,
-        views: 1,
-        isPublished: 1,
-        createdAt: 1,
-        ownerData: {
-          _id: "$ownerData._id",
-          fullName: "$ownerData.fullName",
-          avatar: "$ownerData.avatar",
-        },
+        title: 1, description: 1, createdAt: 1, duration: 1,
+        thumbnail: 1, videoFile: 1, views: 1, isPublished: 1, owner: 1,
+        ownerData: 1,
       },
-    },
-  ]);
+    }
+  );
 
-  if (!videos || videos.length === 0) {
-    return res.status(200).json(new apiResponse(200, [], "User has no Video or video not found"));
+  const result = await Video.aggregatePaginate(Video.aggregate(pipeline), { page, limit });
+  return res.status(200).json(new apiResponse(200, result, "Videos fetched successfully"));
+});
+
+const getUserVideos = asyncHandler(async (req, res) => {
+  const { userId } = req.params;
+  if (!isValidObjectId(userId)) {
+    return res.status(400).json(new apiResponse(400, null, "Invalid User ID"));
   }
 
-  return res
-    .status(200)
-    .json(new apiResponse(200, videos, "User videos fetched successfully"));
-})
+  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 12));
+  const pipeline = [
+    { $match: { owner: new mongoose.Types.ObjectId(userId), isPublished: true } },
+    { $sort: { createdAt: -1, _id: -1 } },
+    {
+      $lookup: {
+        from: "users", localField: "owner", foreignField: "_id", as: "ownerData",
+        pipeline: [{ $project: { fullName: 1, avatar: 1, username: 1 } }],
+      },
+    },
+    { $unwind: { path: "$ownerData", preserveNullAndEmptyArrays: true } },
+    {
+      $project: {
+        _id: 1, title: 1, description: 1, thumbnail: 1, videoFile: 1,
+        duration: 1, views: 1, isPublished: 1, createdAt: 1, ownerData: 1,
+      },
+    },
+  ];
+  const videos = await Video.aggregatePaginate(Video.aggregate(pipeline), { page, limit });
+  return res.status(200).json(new apiResponse(200, videos, "User videos fetched successfully"));
+});
 
 const publishAVideo = asyncHandler(async (req, res) => {
   const { title, description } = req.body;
@@ -183,97 +138,90 @@ const publishAVideo = asyncHandler(async (req, res) => {
 
 const getVideoById = asyncHandler(async (req, res) => {
   const { videoId } = req.params;
-
-  if (!videoId) {
+  if (!isValidObjectId(videoId)) {
     return res.status(400).json(new apiResponse(400, null, "Invalid Video ID"));
   }
 
-  let videoObjectId;
-  try {
-    videoObjectId = new mongoose.Types.ObjectId(videoId);
-  } catch {
-    return res
-      .status(400)
-      .json(new apiResponse(400, null, "Invalid Video ID format"));
-  }
+  const videoObjectId = new mongoose.Types.ObjectId(videoId);
+  const userObjectId = req.user?._id
+    ? new mongoose.Types.ObjectId(req.user._id)
+    : null;
 
-  let userObjectId = null;
-  if (req.user && req.user._id) {
-    userObjectId = new mongoose.Types.ObjectId(req.user._id);
-  }
-
+  // Increment views separately; count lookups return one small document each
+  // instead of materialising every comment and like into the video document.
   await Video.updateOne({ _id: videoObjectId }, { $inc: { views: 1 } });
 
-  const video = await Video.aggregate([
+  const pipeline = [
     { $match: { _id: videoObjectId } },
     {
       $lookup: {
-        from: "users",
-        localField: "owner",
-        foreignField: "_id",
-        as: "owner",
+        from: "users", localField: "owner", foreignField: "_id", as: "owner",
+        pipeline: [{ $project: { fullName: 1, username: 1, avatar: 1 } }],
       },
     },
     { $unwind: { path: "$owner", preserveNullAndEmptyArrays: true } },
     {
       $lookup: {
-        from: "comments",
-        localField: "_id",
-        foreignField: "video",
-        as: "comments",
+        from: "comments", localField: "_id", foreignField: "video", as: "commentStats",
+        pipeline: [{ $count: "count" }],
       },
     },
     {
       $lookup: {
-        from: "likes",
-        localField: "_id",
-        foreignField: "video",
-        as: "likes",
+        from: "likes", localField: "_id", foreignField: "video", as: "likeStats",
+        pipeline: [{ $count: "count" }],
       },
     },
-    {
-      $project: {
-        _id: 1,
-        videoFile: 1,
-        thumbnail: 1,
-        title: 1,
-        description: 1,
-        duration: 1,
-        views: 1,
-        isPublished: 1,
-        owner: {
-          _id: { $ifNull: ["$owner._id", null] },
-          username: { $ifNull: ["$owner.username", "Unknown"] },
-          fullName: { $ifNull: ["$owner.fullName", "Unknown"] },
-          avatar: { $ifNull: ["$owner.avatar", ""] },
-        },
-        createdAt: 1,
-        commentsCount: { $size: { $ifNull: ["$comments", []] } },
-        likesCount: { $size: { $ifNull: ["$likes", []] } },
-        isLiked: {
-          $cond: {
-            if: { $in: [userObjectId, "$likes.likedBy"] },
-            then: true,
-            else: false,
-          },
-        },
-      },
-    },
-  ]);
+  ];
 
-  if (!video || video.length === 0) {
+  if (userObjectId) {
+    pipeline.push({
+      $lookup: {
+        from: "likes",
+        let: { currentVideoId: "$_id" },
+        pipeline: [{
+          $match: {
+            $expr: {
+              $and: [
+                { $eq: ["$video", "$$currentVideoId"] },
+                { $eq: ["$likedBy", userObjectId] },
+              ],
+            },
+          },
+        }, { $limit: 1 }, { $project: { _id: 1 } }],
+        as: "viewerLike",
+      },
+    });
+  }
+
+  pipeline.push({
+    $project: {
+      _id: 1, videoFile: 1, thumbnail: 1, title: 1, description: 1,
+      duration: 1, views: 1, isPublished: 1, createdAt: 1,
+      owner: {
+        _id: { $ifNull: ["$owner._id", null] },
+        username: { $ifNull: ["$owner.username", "Unknown"] },
+        fullName: { $ifNull: ["$owner.fullName", "Unknown"] },
+        avatar: { $ifNull: ["$owner.avatar", ""] },
+      },
+      commentsCount: { $ifNull: [{ $arrayElemAt: ["$commentStats.count", 0] }, 0] },
+      likesCount: { $ifNull: [{ $arrayElemAt: ["$likeStats.count", 0] }, 0] },
+      isLiked: userObjectId ? { $gt: [{ $size: "$viewerLike" }, 0] } : { $literal: false },
+    },
+  });
+
+  const [video] = await Video.aggregate(pipeline);
+  if (!video) {
     return res.status(404).json(new apiResponse(404, null, "Video not found"));
   }
 
-  return res
-    .status(200)
-    .json(new apiResponse(200, video[0], "Video fetched successfully"));
+  return res.status(200).json(new apiResponse(200, video, "Video fetched successfully"));
 });
 
 const updateVideo = asyncHandler(async (req, res) => {
   const { videoId } = req.params;
 
-  if (!videoId) {
+  if (!isValidObjectId(videoId)) {
     return res.status(400).json(new apiResponse(400, null, "Invalid video ID"));
   }
 
@@ -290,26 +238,25 @@ const updateVideo = asyncHandler(async (req, res) => {
       .status(401)
       .json(new apiResponse(401, null, "Please provide a description"));
   }
-  if (!thumbnailBuffer) {
-    return res
-      .status(401)
-      .json(
-        new apiResponse(401, null, "Updating error: Thumbnail is required")
-      );
+  const existingVideo = await Video.findOne({ _id: videoId, owner: req.user._id });
+  if (!existingVideo) {
+    return res.status(404).json(new apiResponse(404, null, "Video not found or not owned by user"));
   }
 
-  const thumbnail = await uploadBufferToCloudinary(thumbnailBuffer, `thumbnail_${videoId}`);
+  const thumbnail = thumbnailBuffer
+    ? await uploadBufferToCloudinary(thumbnailBuffer, `thumbnail_${videoId}`)
+    : null;
 
-  if (!thumbnail?.url) {
-    return res
-      .status(500)
-      .json(new apiResponse(500, null, "Error while uploading thumbnail"));
+  if (thumbnailBuffer && !thumbnail?.secure_url) {
+    return res.status(500).json(new apiResponse(500, null, "Error while uploading thumbnail"));
   }
 
-  const video = await Video.findByIdAndUpdate(
-    videoId,
-    { title, description, thumbnail: thumbnail.url },
-    { new: true }
+  const update = { title: title.trim(), description: description.trim() };
+  if (thumbnail?.secure_url) update.thumbnail = thumbnail.secure_url;
+  const video = await Video.findOneAndUpdate(
+    { _id: videoId, owner: req.user._id },
+    update,
+    { new: true, runValidators: true }
   );
 
   return res
@@ -320,11 +267,11 @@ const updateVideo = asyncHandler(async (req, res) => {
 const deleteVideo = asyncHandler(async (req, res) => {
   const { videoId } = req.params;
 
-  if (!videoId) {
+  if (!isValidObjectId(videoId)) {
     return res.status(400).json(new apiResponse(400, null, "Invalid video id"));
   }
 
-  const video = await Video.findByIdAndDelete(videoId);
+  const video = await Video.findOneAndDelete({ _id: videoId, owner: req.user._id });
 
   if (!video) {
     return res.status(404).json(new apiResponse(404, null, "Video not found"));
@@ -338,11 +285,11 @@ const deleteVideo = asyncHandler(async (req, res) => {
 const togglePublishStatus = asyncHandler(async (req, res) => {
   const { videoId } = req.params;
 
-  if (!videoId) {
+  if (!isValidObjectId(videoId)) {
     return res.status(400).json(new apiResponse(400, null, "Invalid video id"));
   }
 
-  const video = await Video.findById(videoId);
+  const video = await Video.findOne({ _id: videoId, owner: req.user._id });
   if (!video) {
     return res.status(404).json(new apiResponse(404, null, "Video not found"));
   }
@@ -376,25 +323,30 @@ const addVideoToWatchHistory = asyncHandler(async (req, res) => {
     return res.status(404).json(new apiResponse(404, null, "Video not found"));
   }
 
-  const user = req.user;
-  if (!user) {
-    return res.status(401).json(new apiResponse(401, null, "Unauthorized"));
-  }
-
-  const index = user.watchHistory.findIndex(
-    (id) => id.toString() === videoId.toString()
+  // Use an atomic update instead of saving the potentially stale req.user
+  // document. Concurrent API requests can otherwise trigger a Mongoose
+  // VersionError when watchHistory is modified by another request.
+  await User.updateOne(
+    { _id: req.user._id },
+    [
+      {
+        $set: {
+          watchHistory: {
+            $concatArrays: [
+              [videoObjectId],
+              {
+                $filter: {
+                  input: { $ifNull: ["$watchHistory", []] },
+                  as: "watchedVideoId",
+                  cond: { $ne: ["$$watchedVideoId", videoObjectId] },
+                },
+              },
+            ],
+          },
+        },
+      },
+    ]
   );
-
-  if (index !== -1) {
-    // Remove the existing entry
-    user.watchHistory.splice(index, 1);
-  }
-
-  // Add videoId to the front
-  user.watchHistory.unshift(videoObjectId);
-
-  // Save updated user document
-  await user.save();
 
   return res.status(200).json(
     new apiResponse(200, video, "Video added to watch history")
@@ -417,24 +369,18 @@ const removeVideoFromWatchHistory = asyncHandler(async (req, res) => {
       .json(new apiResponse(400, null, "Invalid Video ID format"));
   }
 
-  const user = req.user;
-  if (!user) {
+  if (!req.user) {
     return res.status(401).json(new apiResponse(401, null, "Unauthorized"));
   }
 
-  const index = user.watchHistory.findIndex(
-    (id) => id.toString() === videoId.toString()
+  const updateResult = await User.updateOne(
+    { _id: req.user._id, watchHistory: videoObjectId },
+    { $pull: { watchHistory: videoObjectId } }
   );
 
-  if (index === -1) {
+  if (updateResult.modifiedCount === 0) {
     return res.status(404).json(new apiResponse(404, null, "Video not found in watch history"));
   }
-
-  // Remove the video from watch history
-  user.watchHistory.splice(index, 1);
-
-  // Save updated user document
-  await user.save();
 
   return res.status(200).json(
     new apiResponse(200, null, "Video removed from watch history")

@@ -40,7 +40,7 @@ const getUserPlaylists = asyncHandler(async (req, res) => {
     },
     {
       $lookup: {
-        from: "Video",
+        from: "videos",
         localField: "videos",
         foreignField: "_id",
         as: "videos",
@@ -78,9 +78,9 @@ const addVideoToPlaylist = asyncHandler(async (req, res) => {
     return res.status(400).json(new apiResponse(400, null, "Invalid playlist or video id"));
   }
 
-  const playlist = await Playlist.findByIdAndUpdate(
-    playlistId,
-    { $push: { videos: new mongoose.Types.ObjectId(videoId) } },
+  const playlist = await Playlist.findOneAndUpdate(
+    { _id: playlistId, owner: req.user._id },
+    { $addToSet: { videos: new mongoose.Types.ObjectId(videoId) } },
     { new: true }
   );
 
@@ -100,8 +100,8 @@ const removeVideoFromPlaylist = asyncHandler(async (req, res) => {
     return res.status(400).json(new apiResponse(400, null, "Invalid playlist or video id"));
   }
 
-  const playlist = await Playlist.findByIdAndUpdate(
-    playlistId,
+  const playlist = await Playlist.findOneAndUpdate(
+    { _id: playlistId, owner: req.user._id },
     { $pull: { videos: videoId } },
     { new: true }
   );
@@ -122,7 +122,7 @@ const deletePlaylist = asyncHandler(async (req, res) => {
     return res.status(400).json(new apiResponse(400, null, "Invalid playlist id"));
   }
 
-  const playlist = await Playlist.findByIdAndDelete(playlistId);
+  const playlist = await Playlist.findOneAndDelete({ _id: playlistId, owner: req.user._id });
 
   if (!playlist) {
     return res.status(404).json(new apiResponse(404, null, "Playlist not found"));
@@ -150,10 +150,10 @@ const updatePlaylist = asyncHandler(async (req, res) => {
     return res.status(400).json(new apiResponse(400, null, "Name and description are required"));
   }
 
-  const playlist = await Playlist.findByIdAndUpdate(
-    playlistId,
-    { name, description },
-    { new: true }
+  const playlist = await Playlist.findOneAndUpdate(
+    { _id: playlistId, owner: req.user._id },
+    { name: name.trim(), description: description.trim() },
+    { new: true, runValidators: true }
   );
 
   if (!playlist) {

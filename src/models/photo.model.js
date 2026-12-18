@@ -35,6 +35,10 @@ const photoSchema = new Schema(
 
 photoSchema.plugin(mongooseAggregatePaginate)
 
+photoSchema.index({ isPublished: 1, createdAt: -1 });
+photoSchema.index({ isPublished: 1, createdAt: -1, _id: -1 });
+photoSchema.index({ owner: 1, createdAt: -1 });
+
 const Photo = model("Photo", photoSchema);
 
 export default Photo;
